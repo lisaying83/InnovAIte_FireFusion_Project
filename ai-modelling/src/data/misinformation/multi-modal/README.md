@@ -113,15 +113,19 @@ with (folder / "weather.jsonl").open(encoding="utf-8") as stream:
 print(case["place"], case["filmed_on"], len(hours), "hourly estimates")
 ```
 
-### Open the AFP evidence images
+### AFP evidence images and sources
 
-The five JPEGs include two ABC source photos and three AFP comparisons. These are supporting evidence. The comparison images show the fact-checker's annotations.
+All five JPEGs are included in [`afp_black_summer/images/`](afp_black_summer/images/) and open offline. Each image link below opens the bundled file. The source links lead to the articles that published the images.
 
-The JPEGs stay in the local checkout under `afp_black_summer/images/`. Git ignores this directory. To populate it from the raw collection, run the following command from the repository root with the path to your `AFP Black Summer` folder. The script checks all five SHA-256 hashes, dimensions and visual fingerprints before copying the files. Once loaded, they work offline.
+| Evidence image | Credit | Published source |
+| --- | --- | --- |
+| [Lake Innes tree regrowth](afp_black_summer/images/regrowth/08-abc-lake-innes-source.jpg) | Emma Siossian, ABC Mid North Coast | [ABC News, 27 November 2019](https://www.abc.net.au/news/2019-11-27/wildflower-amid-bushfire-devastation-is-a-symbol-of-hope/11738442) |
+| [Waroona zamia palm](afp_black_summer/images/regrowth/09-abc-waroona-source.jpg) | Tim Kramer, supplied to ABC News | [ABC News, 4 February 2016](https://www.abc.net.au/news/2016-02-04/underground-storage-helps-bush-recover-after-fire/7139924) |
+| [Green Wattle Creek headline comparison](afp_black_summer/images/doctored-news/02-screenshot-comparison.jpg) | AFP Australia, comparing the altered screenshot with 7NEWS reporting. Photo by Kelly Barnes, AAP. | [AFP Fact Check, 16 January 2020](https://factcheck.afp.com/image-was-doctored-australian-officials-say-bushfire-was-caused-lightning-not-arson) |
+| [Green Wattle Creek article text comparison](afp_black_summer/images/doctored-news/03-text-comparison.jpg) | AFP Australia, comparing the altered text with 7NEWS reporting | [AFP Fact Check, 16 January 2020](https://factcheck.afp.com/image-was-doctored-australian-officials-say-bushfire-was-caused-lightning-not-arson) |
+| [Firefighter video stills](afp_black_summer/images/firefighters-rainfall/03-video-still-comparison.jpg) | AFP Australia, comparing the shared video with footage from Leongatha Fire Brigade | [AFP Fact Check, 7 January 2020](https://factcheck.afp.com/video-was-filmed-firefighters-australian-state-new-south-wales-during-bushfires-november-2019) |
 
-```powershell
-python ai-modelling/src/data/misinformation/multi-modal/prepare_afp_black_summer.py --images-from "./raw-data/AFP Black Summer"
-```
+The [evidence index](afp_black_summer/evidence.jsonl) keeps the direct image URLs and checksums. The images retain their original credits and rights.
 
 To open the images using their relative paths, run this example from the repository root.
 
@@ -138,9 +142,9 @@ with (folder / "evidence.jsonl").open(encoding="utf-8") as stream:
                 print(entry["case_id"], entry["role"], image.size)
 ```
 
-### Verify or rebuild the AFP tables
+### Verify or rebuild the AFP dataset
 
-The [preparation script](prepare_afp_black_summer.py) uses Python 3.10+ and Pillow. Run the first command to validate the bundled tables and available JPEGs offline. The second rebuilds the tables and copies all five verified images to a new destination. Replace `./raw-data` with the directory containing `multimodal-downloads.json` and `AFP Black Summer/` (including `source_references.json` and `cases/`).
+The [preparation script](prepare_afp_black_summer.py) uses Python 3.10+ and Pillow. Run the first command to verify all four tables and five JPEGs offline. It checks each image's SHA-256, dimensions and visual fingerprint. The second rebuilds the tables and copies all five verified images to a new destination. Replace `./raw-data` with the directory containing `multimodal-downloads.json` and `AFP Black Summer/` (including `source_references.json` and `cases/`).
 
 ```powershell
 python ai-modelling/src/data/misinformation/multi-modal/prepare_afp_black_summer.py

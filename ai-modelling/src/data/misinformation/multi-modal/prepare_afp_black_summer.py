@@ -221,7 +221,7 @@ def save_images(folder, images):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--raw-dir", type=Path, help="Directory containing multimodal-downloads.json")
-    parser.add_argument("--output", type=Path, help="Destination for processed tables and available images")
+    parser.add_argument("--output", type=Path, help="Destination for the four tables and five JPEGs")
     parser.add_argument("--images-from", type=Path,
                         help="Copy five verified JPEGs from the AFP Black Summer source directory")
     args = parser.parse_args()
@@ -233,10 +233,8 @@ def main():
     source = args.images_from or (args.raw_dir / "AFP Black Summer" if args.raw_dir else None)
     if source:
         images = read_images(tables, source, raw=True)
-    elif (BUNDLED / "images").exists():
-        images = read_images(tables, BUNDLED)
     else:
-        images = {}
+        images = read_images(tables, BUNDLED)
     if output.exists():
         if (args.raw_dir or args.output) and load(output) != tables:
             raise FileExistsError("Output differs. Choose a new --output directory.")
@@ -246,10 +244,10 @@ def main():
             write_rows(output / f"{key}.jsonl", tables[key])
     if args.output or args.images_from:
         save_images(output, images)
-    elif args.raw_dir and (output / "images").exists():
+    elif args.raw_dir:
         read_images(tables, output)
     print("Verified 3 cases, 8 evidence records, 6 photo references and 96 paired hours.")
-    print("Verified 5 JPEGs." if images else "Tables only. Use --images-from to load local JPEGs.")
+    print("Verified 5 JPEGs.")
 
 
 if __name__ == "__main__":
