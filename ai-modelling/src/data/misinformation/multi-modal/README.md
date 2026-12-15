@@ -1,8 +1,10 @@
-# FireFusion MediaEval multimodal datasets
+# FireFusion multimodal misinformation datasets
 
 Use MediaEval 2015 to train and compare models, then use MediaEval 2016 to evaluate how well the selected models generalise to new posts and images. The label applies to the post and its images together. For example, a genuine photograph of an earlier storm can receive the `fake` label when the post presents it as a current event.
 
-## Dataset splits
+The [AFP Black Summer case studies](#afp-black-summer-case-studies) illustrate evidence review for Australian bushfire claims.
+
+## MediaEval dataset splits
 
 | Release and split | Posts | Real (0) | Fake (1) | Distinct images |
 | --- | ---: | ---: | ---: | ---: |
@@ -23,7 +25,7 @@ Of the 2,228 labelled 2016 test posts, 1,117 reference a local still image. The 
 - The 104 images form 102 groups through shared images or matching non-empty normalised text. Score each post once and account for repeated observations by `group_id` when estimating uncertainty.
 - Use the [image index](mediaeval2016/image_sources.jsonl) for source filenames, SHA-256 hashes and dimensions. Keep IDs, filenames and provenance out of model inputs.
 
-## Read a post
+## Read a MediaEval post
 
 Each line in a split file is a UTF-8 JSON object. Keep `post_id` and `group_id` as strings. Use `text` and the pixels referenced by `image_paths` as inputs. Use `label` as the target and `media_use_label` for its readable name.
 
@@ -48,7 +50,7 @@ for path in post["image_paths"]:
 - The 140 MediaEval 2015 posts with multiple images retain their ordered image lists. Score each post once. One training post has an empty text field after URL removal and still has an image and a label.
 - The benchmark covers international news events. Its scores describe performance on those events. Australian bushfire claim verification needs its own evaluation set.
 
-## Verify or export
+## Verify or export MediaEval
 
 Use Python 3.10+ with Pillow. Run both validators from the repository root to check labels, image references, PNG dimensions and pixel hashes. The [2016 script](prepare_mediaeval2016.py) also checks for shared post IDs, normalised non-empty text and pixel hashes across the two releases. These checks do not rule out crops or other visual variants.
 
@@ -73,6 +75,51 @@ python ai-modelling/src/data/misinformation/multi-modal/prepare_mediaeval2016.py
 
 Omit `--output` to compare the rebuild with the bundled 2016 files. An existing destination must match byte for byte. The script never overwrites a differing package.
 
-## Attribution
+## MediaEval attribution
 
 The datasets come from the [MediaEval 2015](https://www.multimediaeval.org/mediaeval2015/verifyingmultimediause/) and [MediaEval 2016](https://github.com/MKLab-ITI/image-verification-corpus/tree/5a3d0c6b2fb491dbcaea0e6ddba4dca0997e9ad5/mediaeval2016) *Verifying Multimedia Use* benchmarks. The requested research citation is Boididou et al. (2018), *Detection and visualization of misleading content on Twitter*, International Journal of Multimedia Information Retrieval, 7, 71–86. [Research paper](https://doi.org/10.1007/s13735-017-0143-x)
+
+## AFP Black Summer case studies
+
+Use these three Australian examples for evidence review. The [case records](afp_black_summer/cases.jsonl) contain claim summaries, AFP verdicts and links to the fact checks. The summaries paraphrase the claims. The original posts and video are unavailable locally.
+
+| Case | AFP verdict | Evidence to review |
+| --- | --- | --- |
+| [Bushfire regrowth](https://factcheck.afp.com/most-these-photos-were-taken-years-recent-australian-bushfires) | Misleading | Photos 2 and 6 match the season. The other four relate to different events. |
+| [Green Wattle Creek news screenshot](https://factcheck.afp.com/image-was-doctored-australian-officials-say-bushfire-was-caused-lightning-not-arson) | False | AFP compared the altered headline and article text with the original reporting. |
+| [Firefighters celebrating rain](https://factcheck.afp.com/video-was-filmed-firefighters-australian-state-new-south-wales-during-bushfires-november-2019) | Misleading | The brigade dated the footage to 25 November 2019 in Rollands Plains. The claim places it in January 2020. |
+
+Keep these cases out of training, threshold selection and benchmark scores. All three claims are false or misleading, and AFP's comparison screenshots can reveal the verdict. The weather estimates provide context. They cannot establish when a video was filmed.
+
+### Explore the evidence
+
+Join the tables using `case_id`. Each case has a single verdict, regardless of how many files, photos or weather readings support it.
+
+- The [evidence index](afp_black_summer/evidence.jsonl) records two ABC photos, three AFP comparison images, a [Bureau of Meteorology report](https://www.bom.gov.au/climate/mwr/aus/mwr-aus-201911.pdf) and two weather extracts. Each record includes a source URL and SHA-256. Images also have dimensions and a 64-bit horizontal difference hash (`dhash`) for visual comparison. The images and PDF stay local. Resolve `raw_path` under the source collection's `AFP Black Summer` directory.
+- The [six photo references](afp_black_summer/regrowth_photos.jsonl) preserve the order in the regrowth post. Match `evidence_url` to `article_url` in the evidence index to locate the two available source photos, numbers 2 and 3.
+- [Hourly weather](afp_black_summer/weather.jsonl) covers 24–27 November 2019 in Sydney time (UTC+11). Each hour pairs ECMWF ERA5 and ERA5-Land estimates from [Open-Meteo](https://open-meteo.com/en/docs/historical-weather-api). Each model has its own grid coordinates in the evidence index. Units are in the rainfall case. ERA5-Land precipitation and wind are missing throughout this extract and remain `null`.
+
+Run this example from the repository root to inspect the weather on the date reported by the brigade.
+
+```python
+import json
+from pathlib import Path
+
+folder = Path("ai-modelling/src/data/misinformation/multi-modal/afp_black_summer")
+with (folder / "cases.jsonl").open(encoding="utf-8") as stream:
+    case = next(c for c in map(json.loads, stream) if c["case_id"] == "firefighters-rainfall")
+with (folder / "weather.jsonl").open(encoding="utf-8") as stream:
+    hours = [h for h in map(json.loads, stream) if h["time_local"].startswith(case["filmed_on"])]
+print(case["place"], case["filmed_on"], len(hours), "hourly estimates")
+```
+
+### Verify or rebuild the AFP tables
+
+The [preparation script](prepare_afp_black_summer.py) uses Python 3.10+ and Pillow. Run the first command to validate the bundled tables offline. The second rebuilds them from the raw collection, verifying the original file hashes. Replace `./raw-data` with the directory containing `multimodal-downloads.json` and `AFP Black Summer/` (including `source_references.json` and `cases/`).
+
+```powershell
+python ai-modelling/src/data/misinformation/multi-modal/prepare_afp_black_summer.py
+python ai-modelling/src/data/misinformation/multi-modal/prepare_afp_black_summer.py --raw-dir ./raw-data --output ./afp-rebuilt
+```
+
+Omit `--output` when rebuilding to compare against the bundled records. An existing destination must contain matching records. No source media is downloaded or copied.
