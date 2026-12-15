@@ -2,7 +2,7 @@
 
 Use MediaEval 2015 to train and compare models, then use MediaEval 2016 to evaluate how well the selected models generalise to new posts and images. The label applies to the post and its images together. For example, a genuine photograph of an earlier storm can receive the `fake` label when the post presents it as a current event.
 
-The [AFP Black Summer case studies](#afp-black-summer-case-studies) illustrate evidence review for Australian bushfire claims.
+The [AFP Black Summer case studies](#afp-black-summer-case-studies) illustrate evidence review for Australian bushfire claims. The [NSW post and weather dataset](#nsw-bushfire-posts-and-era5-land-weather) provides candidates for further review.
 
 ## MediaEval dataset splits
 
@@ -123,3 +123,60 @@ python ai-modelling/src/data/misinformation/multi-modal/prepare_afp_black_summer
 ```
 
 Omit `--output` when rebuilding to compare against the bundled records. An existing destination must contain matching records. No source media is downloaded or copied.
+
+## NSW bushfire posts and ERA5-Land weather
+
+Use this collection to find claims for manual review. It pairs **218 CrisisLexT26 posts with 232 place mentions** during the 2013 NSW bushfires. A place mention may refer to another day, a forecast, or an area wider than the model grid. Check the claim's actual time and location before using weather as evidence.
+
+Every `veracity` field is `null`. CrisisLex annotators classified source, information type and informativeness. They did not assess factual accuracy. Keep these candidates separate from the MediaEval scores.
+
+| File | Contents |
+| --- | --- |
+| [posts.jsonl](nsw_claim_weather/posts.jsonl) | One row per string `post_id`, with cleaned text, UTC posting time, three CrisisLex annotations and a list of `weather_matches`. |
+| [sites.jsonl](nsw_claim_weather/sites.jsonl) | Requested coordinates and returned grid centres for Katoomba, Lithgow, Penrith, Springwood, Sydney and Winmalee. |
+| [weather.jsonl](nsw_claim_weather/weather.jsonl) | 552 consecutive UTC hours for each of five grids, from 12 October through 3 November 2013. Values are 2 m temperature and dew point in °C and relative humidity in percent. |
+
+### How the matches work
+
+1. Join the 1,199 labelled posts to their timestamps by ID. Decode HTML entities, remove links and leading retweet headers, mask handles and email addresses, and collapse whitespace.
+2. Match each place once per post as a whole word, ignoring case. For example, `#Sydney` matches and `#SydneyFires` does not. Keep the original informativeness labels, including 12 posts marked `Not related`.
+3. Use the UTC hour containing the post and the grid for the named place. Fourteen posts mention two places. Springwood and Winmalee share a grid, so two mentions can point to the same estimate. The 232 matches use 151 distinct grid-hour combinations.
+
+For example, this selects 37 informative caution and advice posts for review. Read the text before deciding whether a warning makes a weather claim. A fire ban announced today for tomorrow needs evidence for tomorrow.
+
+```python
+import json
+from pathlib import Path
+
+folder = Path("ai-modelling/src/data/misinformation/multi-modal/nsw_claim_weather")
+with (folder / "posts.jsonl").open(encoding="utf-8") as stream:
+    candidates = [
+        post for post in map(json.loads, stream)
+        if post["informativeness"] == "Related and informative"
+        and post["information_type"] == "Caution and advice"
+    ]
+
+print(len(candidates), candidates[0]["text"])
+for match in candidates[0]["weather_matches"]:
+    print(match["place"], match["hour_utc"], match["temperature_2m_c"])
+```
+
+### Verify or rebuild the NSW dataset
+
+The [preparation script](prepare_nsw_claim_weather.py) uses only the Python 3.10+ standard library. Run the first command from the repository root to validate all three bundled tables offline. The second rebuilds them from the raw inputs.
+
+```powershell
+python ai-modelling/src/data/misinformation/multi-modal/prepare_nsw_claim_weather.py
+python ai-modelling/src/data/misinformation/multi-modal/prepare_nsw_claim_weather.py --raw-dir ./raw-data --output ./nsw-rebuilt
+```
+
+Replace `./raw-data` with the directory containing both source folders.
+
+- `CrisisLexT26/2013_Australia_bushfire/` contains `2013_Australia_bushfire-tweets_labeled.csv` and `2013_Australia_bushfire-tweetids_entire_period.csv`.
+- `ERA5-Land/` contains `request.json` with the ordered site mappings and `nsw_2013_hourly.json` with the [archived weather query](https://archive-api.open-meteo.com/v1/archive?latitude=-33.48,-33.70,-33.71,-33.75,-33.87,-33.67&longitude=150.15,150.56,150.31,150.69,151.21,150.61&start_date=2013-10-12&end_date=2013-11-03&hourly=temperature_2m,dew_point_2m,relative_humidity_2m&models=era5_land&timezone=GMT&elevation=nan,nan,nan,nan,nan,nan) response.
+
+Use `--raw-dir` alone to compare a rebuild with the bundled records or `--output` alone to export a copy. The script refuses to overwrite different records.
+
+**Sources**
+
+[Olteanu, Vieweg and Castillo (2015), CrisisLexT26](https://crisislex.org/data-collections.html), *What to Expect When the Unexpected Happens: Social Media Communications Across Crises*. Weather estimates come from ECMWF ERA5-Land via the [Open-Meteo Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api). Grid coordinates are rounded to one decimal place to match the site mappings.
