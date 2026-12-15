@@ -6,6 +6,7 @@ import math
 import re
 from collections import Counter
 from datetime import datetime, timedelta
+from io import BytesIO
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -101,6 +102,7 @@ def prepare(raw):
                 if image.size != (item["width_px"], item["height_px"]):
                     raise ValueError(f"Image size mismatch for {relative}")
                 entry.update(width=image.width, height=image.height, dhash=image_hash(image))
+            entry["image_path"] = f"images/{key}/{path.name}"
             if "article_url" in item:
                 entry["article_url"] = item["article_url"]
         elif path.suffix == ".json":
@@ -113,7 +115,9 @@ def prepare(raw):
         evidence.append(entry)
 
     # A source photograph is evidence for one position in the six-photo post.
-    photos = [{"case_id": "regrowth", **ref} for ref in refs["references"]]
+    by_article = {e["article_url"]: e["image_path"] for e in evidence if "article_url" in e}
+    photos = [{"case_id": "regrowth", **ref, "image_path": by_article.get(ref["evidence_url"])}
+              for ref in refs["references"]]
     return {"cases": list(cases.values()), "evidence": sorted(evidence, key=lambda e: e["raw_path"]),
             "regrowth_photos": photos, "weather": weather_rows(series)}
 
@@ -136,22 +140,27 @@ def validate(tables):
                 or not entry["source_url"].startswith("https://")):
             raise ValueError(f"Invalid or duplicate evidence record for {path}")
         paths.add(path)
-        if path.suffix == ".jpg" and not re.fullmatch(r"[0-9a-f]{16}", entry["dhash"]):
-            raise ValueError(f"Invalid image fingerprint for {path}")
+        if path.suffix == ".jpg":
+            if (entry["image_path"] != f"images/{entry['case_id']}/{path.name}"
+                    or not re.fullmatch(r"[0-9a-f]{16}", entry["dhash"])):
+                raise ValueError(f"Invalid image path or fingerprint for {path}")
+        elif "image_path" in entry:
+            raise ValueError(f"Unexpected image path for {path}")
     expected = {("regrowth", ".jpg"): 2, ("doctored-news", ".jpg"): 2,
                 (RAIN, ".jpg"): 1, (RAIN, ".pdf"): 1, (RAIN, ".json"): 2}
     if Counter((path.parent.name, path.suffix) for path in paths) != expected:
         raise ValueError("Incomplete or misassigned supporting evidence.")
     if {e["model"] for e in evidence if "model" in e} != {"era5", "era5_land"}:
         raise ValueError("Missing weather source.")
-    articles = {e["article_url"] for e in evidence if e["case_id"] == "regrowth"}
+    articles = {e["article_url"]: e["image_path"] for e in evidence if e["case_id"] == "regrowth"}
     if (len(photos) != 6 or {p["photo_number"] for p in photos} != set(range(1, 7))
             or len(articles) != 2
-            or articles != {p["evidence_url"] for p in photos if p["photo_number"] in (2, 3)}):
+            or articles.keys() != {p["evidence_url"] for p in photos if p["photo_number"] in (2, 3)}):
         raise ValueError("Invalid regrowth photo references.")
     for photo in photos:
         relation = "matches_event" if photo["photo_number"] in (2, 6) else "other_event"
-        if photo["case_id"] != "regrowth" or photo["relation_to_claimed_event"] != relation:
+        if (photo["case_id"] != "regrowth" or photo["relation_to_claimed_event"] != relation
+                or photo["image_path"] != articles.get(photo["evidence_url"])):
             raise ValueError("Unexpected regrowth photo attribution.")
 
     rain = next(c for c in cases if c["case_id"] == RAIN)
@@ -176,14 +185,58 @@ def load(folder):
     return {key: read_rows(folder / f"{key}.jsonl") for key in FILES}
 
 
+def read_images(tables, root, *, raw=False):
+    """Verify each original JPEG before using it or copying it into a new package."""
+    images = {}
+    for entry in tables["evidence"]:
+        if "image_path" not in entry:
+            continue
+        relative = entry["image_path"]
+        source = root / (entry["raw_path"] if raw else relative)
+        content = source.read_bytes()
+        if hashlib.sha256(content).hexdigest() != entry["sha256"]:
+            raise ValueError(f"Image checksum mismatch for {relative}")
+        with Image.open(BytesIO(content)) as image:
+            if (image.format != "JPEG" or image.size != (entry["width"], entry["height"])
+                    or image_hash(image) != entry["dhash"]):
+                raise ValueError(f"Invalid image or fingerprint for {relative}")
+        images[relative] = content
+    return images
+
+
+def save_images(folder, images):
+    for relative, content in images.items():
+        path = folder / relative
+        if not path.resolve().is_relative_to(folder.resolve()):
+            raise ValueError(f"Image outside the package: {relative}")
+        if path.exists():
+            if path.read_bytes() != content:
+                raise FileExistsError(f"Existing image differs: {relative}")
+            continue
+        path.parent.mkdir(exist_ok=True, parents=True)
+        with path.open("xb") as stream:
+            stream.write(content)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--raw-dir", type=Path, help="Directory containing multimodal-downloads.json")
-    parser.add_argument("--output", type=Path, help="New destination for the four processed tables")
+    parser.add_argument("--output", type=Path, help="Destination for processed tables and available images")
+    parser.add_argument("--images-from", type=Path,
+                        help="Copy five verified JPEGs from the AFP Black Summer source directory")
     args = parser.parse_args()
+    if args.images_from and args.raw_dir:
+        parser.error("Use --images-from for images only or --raw-dir to rebuild all records.")
     tables = prepare(args.raw_dir) if args.raw_dir else load(BUNDLED)
     validate(tables)
     output = args.output or BUNDLED
+    source = args.images_from or (args.raw_dir / "AFP Black Summer" if args.raw_dir else None)
+    if source:
+        images = read_images(tables, source, raw=True)
+    elif (BUNDLED / "images").exists():
+        images = read_images(tables, BUNDLED)
+    else:
+        images = {}
     if output.exists():
         if (args.raw_dir or args.output) and load(output) != tables:
             raise FileExistsError("Output differs. Choose a new --output directory.")
@@ -191,7 +244,12 @@ def main():
         output.mkdir(parents=True)
         for key in FILES:
             write_rows(output / f"{key}.jsonl", tables[key])
+    if args.output or args.images_from:
+        save_images(output, images)
+    elif args.raw_dir and (output / "images").exists():
+        read_images(tables, output)
     print("Verified 3 cases, 8 evidence records, 6 photo references and 96 paired hours.")
+    print("Verified 5 JPEGs." if images else "Tables only. Use --images-from to load local JPEGs.")
 
 
 if __name__ == "__main__":

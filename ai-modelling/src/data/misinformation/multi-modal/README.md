@@ -95,8 +95,8 @@ Keep these cases out of training, threshold selection and benchmark scores. All 
 
 Join the tables using `case_id`. Each case has a single verdict, regardless of how many files, photos or weather readings support it.
 
-- The [evidence index](afp_black_summer/evidence.jsonl) records two ABC photos, three AFP comparison images, a [Bureau of Meteorology report](https://www.bom.gov.au/climate/mwr/aus/mwr-aus-201911.pdf) and two weather extracts. Each record includes a source URL and SHA-256. Images also have dimensions and a 64-bit horizontal difference hash (`dhash`) for visual comparison. The images and PDF stay local. Resolve `raw_path` under the source collection's `AFP Black Summer` directory.
-- The [six photo references](afp_black_summer/regrowth_photos.jsonl) preserve the order in the regrowth post. Match `evidence_url` to `article_url` in the evidence index to locate the two available source photos, numbers 2 and 3.
+- The [evidence index](afp_black_summer/evidence.jsonl) records two ABC photos, three AFP comparison images, a [Bureau of Meteorology report](https://www.bom.gov.au/climate/mwr/aus/mwr-aus-201911.pdf) and two weather extracts. Each record includes a source URL and SHA-256. Images also have dimensions and a 64-bit horizontal difference hash (`dhash`) for visual comparison. Resolve `image_path` relative to `afp_black_summer/`. The source URLs and `raw_path` fields preserve provenance. The PDF stays in the raw collection.
+- The [six photo references](afp_black_summer/regrowth_photos.jsonl) preserve the order in the regrowth post. Photos 2 (Lake Innes) and 3 (Waroona) have local image paths. The remaining four references have `image_path` set to `null`.
 - [Hourly weather](afp_black_summer/weather.jsonl) covers 24–27 November 2019 in Sydney time (UTC+11). Each hour pairs ECMWF ERA5 and ERA5-Land estimates from [Open-Meteo](https://open-meteo.com/en/docs/historical-weather-api). Each model has its own grid coordinates in the evidence index. Units are in the rainfall case. ERA5-Land precipitation and wind are missing throughout this extract and remain `null`.
 
 Run this example from the repository root to inspect the weather on the date reported by the brigade.
@@ -113,9 +113,34 @@ with (folder / "weather.jsonl").open(encoding="utf-8") as stream:
 print(case["place"], case["filmed_on"], len(hours), "hourly estimates")
 ```
 
+### Open the AFP evidence images
+
+The five JPEGs include two ABC source photos and three AFP comparisons. These are supporting evidence. The comparison images show the fact-checker's annotations.
+
+The JPEGs stay in the local checkout under `afp_black_summer/images/`. Git ignores this directory. To populate it from the raw collection, run the following command from the repository root with the path to your `AFP Black Summer` folder. The script checks all five SHA-256 hashes, dimensions and visual fingerprints before copying the files. Once loaded, they work offline.
+
+```powershell
+python ai-modelling/src/data/misinformation/multi-modal/prepare_afp_black_summer.py --images-from "./raw-data/AFP Black Summer"
+```
+
+To open the images using their relative paths, run this example from the repository root.
+
+```python
+import json
+from pathlib import Path
+from PIL import Image
+
+folder = Path("ai-modelling/src/data/misinformation/multi-modal/afp_black_summer")
+with (folder / "evidence.jsonl").open(encoding="utf-8") as stream:
+    for entry in map(json.loads, stream):
+        if entry.get("image_path"):
+            with Image.open(folder / entry["image_path"]) as image:
+                print(entry["case_id"], entry["role"], image.size)
+```
+
 ### Verify or rebuild the AFP tables
 
-The [preparation script](prepare_afp_black_summer.py) uses Python 3.10+ and Pillow. Run the first command to validate the bundled tables offline. The second rebuilds them from the raw collection, verifying the original file hashes. Replace `./raw-data` with the directory containing `multimodal-downloads.json` and `AFP Black Summer/` (including `source_references.json` and `cases/`).
+The [preparation script](prepare_afp_black_summer.py) uses Python 3.10+ and Pillow. Run the first command to validate the bundled tables and available JPEGs offline. The second rebuilds the tables and copies all five verified images to a new destination. Replace `./raw-data` with the directory containing `multimodal-downloads.json` and `AFP Black Summer/` (including `source_references.json` and `cases/`).
 
 ```powershell
 python ai-modelling/src/data/misinformation/multi-modal/prepare_afp_black_summer.py
