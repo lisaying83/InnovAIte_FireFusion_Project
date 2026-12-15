@@ -43,8 +43,23 @@ def file_inventory(directory):
             for p in directory.rglob("*") if p.is_file()}
 
 
-def validate(dataset):
-    """Check packaged records and images independently of their preparation inputs."""
+def save_image(im, dest):
+    """Write the first frame as an oriented RGB PNG, keyed by size and pixels."""
+    im.seek(0)
+    rgba = ImageOps.exif_transpose(im).convert("RGBA")
+    background = Image.new("RGBA", rgba.size, "white")
+    background.alpha_composite(rgba)
+    rgb = background.convert("RGB")
+    pixels = hashlib.sha256(f"{rgb.width}x{rgb.height}:".encode() + rgb.tobytes()).hexdigest()
+    path = f"images/{pixels}.png"
+    if not (dest / path).exists():
+        rgb.save(dest / path, format="PNG", compress_level=3)
+    return {"image_path": path, "width": rgb.width, "height": rgb.height,
+            "source_frames": getattr(im, "n_frames", 1)}
+
+
+def validate_images(dataset):
+    """Check that the index describes exactly the packaged PNGs and their pixels."""
     image_sizes = {}
     for entry in read_rows(dataset / "image_sources.jsonl"):
         path = entry["image_path"]
@@ -62,6 +77,12 @@ def validate(dataset):
             if hashlib.sha256(header + image.tobytes()).hexdigest() != Path(path).stem:
                 raise ValueError(f"Pixel hash mismatch: {path}")
 
+    return set(image_sizes)
+
+
+def validate(dataset):
+    """Check packaged records and images independently of their preparation inputs."""
+    image_paths = validate_images(dataset)
     post_ids = set()
     used_images = set()
     owners = {}
@@ -76,7 +97,7 @@ def validate(dataset):
             if label not in LABELS or row["label"] != LABELS[label]:
                 raise ValueError(f"Inconsistent label on {post}")
             images = row["image_paths"]
-            if not images or not all(p in image_sizes for p in images):
+            if not images or not all(p in image_paths for p in images):
                 raise ValueError(f"Missing image reference on {post}")
             used_images.update(images)
             keys = [("group", row["group_id"])] + [("image", p) for p in images]
@@ -90,9 +111,9 @@ def validate(dataset):
         if not counts:
             raise ValueError(f"Empty split: {split}")
         print(split, sum(counts.values()), dict(counts))
-    if used_images != set(image_sizes):
+    if used_images != image_paths:
         raise ValueError("The image index includes unreferenced images.")
-    print(f"Verified {len(post_ids)} posts and {len(image_sizes)} images.")
+    print(f"Verified {len(post_ids)} posts and {len(image_paths)} images.")
 
 
 def prepare(root, dest):
@@ -143,20 +164,12 @@ def prepare(root, dest):
         if not file.is_relative_to(root):
             raise ValueError(f"Unexpected source path {source}")
         with Image.open(file) as im:
-            im.seek(0)
-            rgba = ImageOps.exif_transpose(im).convert("RGBA")
-            frames = getattr(im, "n_frames", 1)
-        background = Image.new("RGBA", rgba.size, "white")
-        background.alpha_composite(rgba)
-        rgb = background.convert("RGB")
-        # Include dimensions so that the same bytes with a different shape stay distinct.
-        pixels = hashlib.sha256(f"{rgb.width}x{rgb.height}:".encode() + rgb.tobytes()).hexdigest()
-        path = f"images/{pixels}.png"
-        if not (dest / path).exists():
-            rgb.save(dest / path, format="PNG", compress_level=3)
+            info = save_image(im, dest)
+        path = info["image_path"]
         paths[source] = path
         sources.append({"image_path": path, "source_path": source, "source_sha256": digest(file),
-                        "width": rgb.width, "height": rgb.height, "source_frames": frames})
+                        "width": info["width"], "height": info["height"],
+                        "source_frames": info["source_frames"]})
     write_rows(dest / "image_sources.jsonl", sources)
 
     exported = defaultdict(list)
