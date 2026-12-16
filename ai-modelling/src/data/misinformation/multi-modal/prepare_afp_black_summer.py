@@ -1,4 +1,4 @@
-"""Prepare or verify three AFP Black Summer case studies for evidence review."""
+"""Prepare or verify nine AFP Black Summer case studies for evidence review."""
 import argparse
 import hashlib
 import json
@@ -17,11 +17,25 @@ from prepare_mediaeval import HERE, read_rows, write_rows
 BUNDLED = HERE / "afp_black_summer"
 RAIN = "firefighters-rainfall"
 # Dates of the example post and the fact check, respectively, from each AFP article.
-CASES = {
+ORIGINAL_CASES = {
     "regrowth": ("2020-01-07", "2020-01-28", "misleading"),
     "doctored-news": ("2020-01-06", "2020-01-16", "false"),
     RAIN: ("2020-01-06", "2020-01-07", "misleading"),
 }
+REVIEW_CASES = {
+    "koala-dog": ("2020-01-05", "2020-01-07", "misleading"),
+    "kangaroo-rain": ("2020-01-06", "2020-01-16", "misleading"),
+    "kangaroo-hugs": ("2020-01-07", "2020-01-08", "false"),
+    "greens-screenshot": ("2020-01-01", "2020-01-16", "misleading"),
+    "wombat-burrows": ("2020-01-11", "2020-01-20", "misleading"),
+    "nsw-ribbons": ("2020-01-05", "2020-01-14", "false"),
+}
+REVIEW_IMAGES = {
+    "koala-dog": ("koala-asha.jpg", "koala-asha-alt.jpg"),
+    "kangaroo-rain": ("kangaroos-davis.jpg",),
+    "kangaroo-hugs": ("abi-sanctuary.jpg",),
+}
+CASES = ORIGINAL_CASES | REVIEW_CASES
 FILES = ("cases", "evidence", "regrowth_photos", "weather")
 START = datetime.fromisoformat("2019-11-24T00:00+11:00")
 UNITS = {
@@ -61,12 +75,79 @@ def weather_rows(series):
     return rows
 
 
-def prepare(raw):
+def add_review_cases(tables, review):
+    """Append the six selected Black Summer reports, excluding other events and pilot captions."""
+    if review is None:
+        # The original download manifest covers only the first three cases.
+        for key in ("cases", "evidence"):
+            tables[key].extend(row for row in read_rows(BUNDLED / f"{key}.jsonl")
+                               if row["case_id"] in REVIEW_CASES)
+        return
+
+    selected = {}
+    for row in read_rows(review / "candidates.jsonl"):
+        key = row["case_id"]
+        if key not in REVIEW_CASES:
+            continue
+        if key in selected or row["region"] != "Black Summer":
+            raise ValueError(f"Duplicate or misclassified review case: {key}")
+        selected[key] = row
+
+    missing = REVIEW_CASES.keys() - selected.keys()
+    if missing:
+        raise ValueError(f"Missing Black Summer review cases: {sorted(missing)}")
+    for key, (posted, _, _) in REVIEW_CASES.items():
+        row = selected[key]
+        archives = row["archive_links"]
+        case = {
+            "case_id": key, "claim_summary": row["claim_summary"],
+            "publisher_verdict": row["review_category"], "factcheck_url": row["afp_url"],
+            "example_post_date": posted, "factcheck_date": row["afp_publication_date"],
+            "evidence_summary": row["evidence_summary"], "original_post_available_locally": False,
+            "archived_post_url": archives[0],
+        }
+        if key == "kangaroo-hugs":
+            case["additional_archived_post_urls"] = archives[1:]
+            case["evidence_summary"] = (
+                "The Alice Springs sanctuary published both clips, one in 2016. "
+                "The bundled photograph shows a related scene and is not a verified video frame."
+            )
+        elif key == "nsw-ribbons":
+            case["claim_summary"] = (
+                "NSW fire agencies asked residents to stop displaying ribbons because crews "
+                "relied on them to locate people in distress and hydrants."
+            )
+            case["evidence_summary"] = (
+                "Both NSW agencies disputed that practice. AFP distinguished NSW from other states."
+            )
+        tables["cases"].append(case)
+
+        for asset in row["local_assets"]:
+            # Keep the source link for the screenshot containing unrelated public comments.
+            if key == "kangaroo-hugs" and asset["path"] == "images/abi-claim.jpg":
+                case["related_article_url"] = asset["source"]
+                continue
+            relative = Path(asset["path"])
+            if relative.parent != Path("images") or relative.name not in REVIEW_IMAGES.get(key, ()):
+                raise ValueError(f"Unexpected review image for {key}: {relative}")
+            with Image.open(review / relative) as image:
+                fingerprint = image_hash(image)
+            tables["evidence"].append({
+                "case_id": key, "raw_path": relative.as_posix(),
+                "role": "related photograph" if key == "kangaroo-hugs" else "reference photograph",
+                "source_url": asset["download_url"], "article_url": asset["source"],
+                "credit": asset["credit"], "sha256": asset["sha256"],
+                "width": asset["width"], "height": asset["height"], "dhash": fingerprint,
+                "image_path": f"images/{key}/{relative.name}",
+            })
+
+
+def prepare(raw, review=None):
     manifest = json.loads((raw / "multimodal-downloads.json").read_text("utf-8-sig"))
     root = (raw / "AFP Black Summer").resolve()
     refs = json.loads((root / "source_references.json").read_text("utf-8-sig"))
     cases = {}
-    for key, (posted, checked, _) in CASES.items():
+    for key, (posted, checked, _) in ORIGINAL_CASES.items():
         source = manifest["cases"][key]
         cases[key] = {
             "case_id": key, "claim_summary": source["claim"],
@@ -87,7 +168,7 @@ def prepare(raw):
     series = {}
     for item in manifest["downloaded_files"]:
         key = item.get("case")
-        if key not in CASES:
+        if key not in ORIGINAL_CASES:
             continue
         relative = Path(item["path"]).relative_to("data/raw data/AFP Black Summer")
         path = (root / relative).resolve()
@@ -118,24 +199,38 @@ def prepare(raw):
     by_article = {e["article_url"]: e["image_path"] for e in evidence if "article_url" in e}
     photos = [{"case_id": "regrowth", **ref, "image_path": by_article.get(ref["evidence_url"])}
               for ref in refs["references"]]
-    return {"cases": list(cases.values()), "evidence": sorted(evidence, key=lambda e: e["raw_path"]),
-            "regrowth_photos": photos, "weather": weather_rows(series)}
+    tables = {"cases": list(cases.values()), "evidence": sorted(evidence, key=lambda e: e["raw_path"]),
+              "regrowth_photos": photos, "weather": weather_rows(series)}
+    add_review_cases(tables, review)
+    return tables
 
 
 def validate(tables):
     cases, evidence, photos, weather = (tables[key] for key in FILES)
-    if len(cases) != 3 or {c["case_id"] for c in cases} != CASES.keys():
-        raise ValueError("Expected all three distinct Black Summer cases.")
+    if len(cases) != len(CASES) or {c["case_id"] for c in cases} != CASES.keys():
+        raise ValueError("Expected all nine distinct Black Summer cases.")
+    if len({case["factcheck_url"] for case in cases}) != len(cases):
+        raise ValueError("Repeated fact check across cases.")
     for case in cases:
         if ((case["example_post_date"], case["factcheck_date"], case["publisher_verdict"])
                 != CASES[case["case_id"]] or not case["claim_summary"].strip()
                 or not case["factcheck_url"].startswith("https://factcheck.afp.com/")
                 or case["original_post_available_locally"] is not False):
             raise ValueError(f"Invalid case metadata for {case['case_id']}")
+        if (case["case_id"] in REVIEW_CASES
+                and not case["archived_post_url"].startswith("https://perma.cc/")):
+            raise ValueError(f"Missing archived post for {case['case_id']}")
     paths = set()
     for entry in evidence:
+        key = entry["case_id"]
         path = Path(entry["raw_path"])
-        if (path.parent != Path("cases") / entry["case_id"] or path in paths
+        if key in REVIEW_CASES:
+            if (path.parent != Path("images") or path.name not in REVIEW_IMAGES.get(key, ())
+                    or not entry["article_url"].startswith("https://") or not entry["credit"]):
+                raise ValueError(f"Invalid review evidence for {key}")
+        elif key not in ORIGINAL_CASES or path.parent != Path("cases") / key:
+            raise ValueError(f"Unexpected evidence path: {path}")
+        if (path in paths
                 or not re.fullmatch(r"[0-9a-f]{64}", entry["sha256"])
                 or not entry["source_url"].startswith("https://")):
             raise ValueError(f"Invalid or duplicate evidence record for {path}")
@@ -148,7 +243,8 @@ def validate(tables):
             raise ValueError(f"Unexpected image path for {path}")
     expected = {("regrowth", ".jpg"): 2, ("doctored-news", ".jpg"): 2,
                 (RAIN, ".jpg"): 1, (RAIN, ".pdf"): 1, (RAIN, ".json"): 2}
-    if Counter((path.parent.name, path.suffix) for path in paths) != expected:
+    expected.update({(key, ".jpg"): len(files) for key, files in REVIEW_IMAGES.items()})
+    if Counter((e["case_id"], Path(e["raw_path"]).suffix) for e in evidence) != expected:
         raise ValueError("Incomplete or misassigned supporting evidence.")
     if {e["model"] for e in evidence if "model" in e} != {"era5", "era5_land"}:
         raise ValueError("Missing weather source.")
@@ -185,14 +281,17 @@ def load(folder):
     return {key: read_rows(folder / f"{key}.jsonl") for key in FILES}
 
 
-def read_images(tables, root, *, raw=False):
+def read_images(tables, root, *, raw=False, review=None):
     """Verify each original JPEG before using it or copying it into a new package."""
     images = {}
     for entry in tables["evidence"]:
         if "image_path" not in entry:
             continue
         relative = entry["image_path"]
-        source = root / (entry["raw_path"] if raw else relative)
+        if raw and entry["case_id"] in REVIEW_CASES:
+            source = review / entry["raw_path"] if review else BUNDLED / relative
+        else:
+            source = root / (entry["raw_path"] if raw else relative)
         content = source.read_bytes()
         if hashlib.sha256(content).hexdigest() != entry["sha256"]:
             raise ValueError(f"Image checksum mismatch for {relative}")
@@ -221,18 +320,21 @@ def save_images(folder, images):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--raw-dir", type=Path, help="Directory containing multimodal-downloads.json")
-    parser.add_argument("--output", type=Path, help="Destination for the four tables and five JPEGs")
+    parser.add_argument("--review-dir", type=Path, help="Directory containing candidates.jsonl and images/")
+    parser.add_argument("--output", type=Path, help="Destination for the four tables and nine JPEGs")
     parser.add_argument("--images-from", type=Path,
-                        help="Copy five verified JPEGs from the AFP Black Summer source directory")
+                        help="Restore original JPEGs from the AFP Black Summer source directory")
     args = parser.parse_args()
     if args.images_from and args.raw_dir:
         parser.error("Use --images-from for images only or --raw-dir to rebuild all records.")
-    tables = prepare(args.raw_dir) if args.raw_dir else load(BUNDLED)
+    if args.review_dir and not args.raw_dir:
+        parser.error("Use --review-dir together with --raw-dir for a full rebuild.")
+    tables = prepare(args.raw_dir, args.review_dir) if args.raw_dir else load(BUNDLED)
     validate(tables)
     output = args.output or BUNDLED
     source = args.images_from or (args.raw_dir / "AFP Black Summer" if args.raw_dir else None)
     if source:
-        images = read_images(tables, source, raw=True)
+        images = read_images(tables, source, raw=True, review=args.review_dir)
     else:
         images = read_images(tables, BUNDLED)
     if output.exists():
@@ -246,8 +348,8 @@ def main():
         save_images(output, images)
     elif args.raw_dir:
         read_images(tables, output)
-    print("Verified 3 cases, 8 evidence records, 6 photo references and 96 paired hours.")
-    print("Verified 5 JPEGs.")
+    print(f"Verified {len(tables['cases'])} cases, {len(tables['evidence'])} evidence records, "
+          f"{len(images)} JPEGs, 6 regrowth photo references and 96 paired hours.")
 
 
 if __name__ == "__main__":
