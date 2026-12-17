@@ -27,3 +27,22 @@ The script cleans posts, skips duplicate IDs and saves images as PNGs. Set `--pr
 ```powershell
 python prepare_mediaeval.py --project-root ./FireFusion --output ./mediaeval2015-rebuilt
 ```
+
+## MediaEval 2016
+
+**Does the model work on new posts and images?** This external test shows whether combining text and images still helps detect misleading posts on a new dataset. Skip the 2016 development set because it repeats 2015 posts.
+
+| File | How to use it in the analysis |
+| --- | --- |
+| [test.jsonl](mediaeval2016/test.jsonl) | Run the three 2015 models on 1,117 still-image posts without retraining or changing thresholds. Report the same metrics separately for each year. |
+| [image_sources.jsonl](mediaeval2016/image_sources.jsonl) | Match each image by `image_path` to inspect its source and dimensions when investigating errors. |
+
+The posts form 102 groups linked by shared images or captions. Use `group_id` to see whether a few repeated images account for many errors.
+
+**Preparation**
+
+Extract the [MediaEval 2016 test images](https://github.com/MKLab-ITI/image-verification-corpus/tree/5a3d0c6b2fb491dbcaea0e6ddba4dca0997e9ad5/mediaeval2016/testset) first. The script reads `posts_groundtruth.txt` and `Mediaeval2016_TestSet_Images/` from the test folder and keeps posts with a valid label and a local image.
+
+```powershell
+python prepare_mediaeval2016.py --testset ./testset --output ./mediaeval2016-rebuilt
+```
