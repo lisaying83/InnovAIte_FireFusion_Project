@@ -141,17 +141,15 @@ with (folder / "evidence.jsonl").open(encoding="utf-8") as stream:
                 print(entry["case_id"], entry["role"], image.size)
 ```
 
-### Verify or rebuild the AFP dataset
+### Prepare the AFP dataset
 
-The [preparation script](prepare_afp_black_summer.py) uses Python 3.10+ and Pillow. Run the first command to verify all four tables and nine JPEGs offline. It checks each image's SHA-256, dimensions and visual fingerprint. The second rebuilds the tables and copies all nine verified images to a new destination. Both commands run from the repository root.
+The nine cases and their images are ready to use. To rebuild them, run the [script](prepare_afp_black_summer.py) with Python 3.10+ and Pillow from the repository root. Choose a new output folder and replace the two input paths with your local folders.
 
-- `--raw-dir` points to the original collection containing `multimodal-downloads.json` and `AFP Black Summer/` (including `source_references.json` and `cases/`).
-- `--review-dir` points to the additional review collection containing `candidates.jsonl` and `images/`. The script selects the six Black Summer cases listed above. It excludes later events and constructed captions. Without this option, a raw rebuild reuses the six bundled case records and their four images.
-- Use `--output` alone to export a verified copy without either source collection.
+- `--raw-dir` contains `multimodal-downloads.json` and `AFP Black Summer/` with `source_references.json` and `cases/`.
+- `--review-dir` contains `candidates.jsonl` and `images/` for the additional six Black Summer cases.
 
 ```powershell
-python ai-modelling/src/data/misinformation/multi-modal/prepare_afp_black_summer.py
 python ai-modelling/src/data/misinformation/multi-modal/prepare_afp_black_summer.py --raw-dir ./raw-data --review-dir ./afp-review --output ./afp-rebuilt
 ```
 
-Omit `--output` when rebuilding to compare against the bundled records. An existing destination must contain matching records. No source media is downloaded or copied.
+The script combines the two collections by case ID, skips duplicate cases and unrelated events, copies the photos and pairs hourly weather readings. It writes four JSONL files and an `images/` folder.
