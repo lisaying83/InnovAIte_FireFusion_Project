@@ -48,30 +48,17 @@ for path in post["image_paths"]:
 - The 140 MediaEval 2015 posts with multiple images retain their ordered image lists. Score each post once. One training post has an empty text field after URL removal and still has an image and a label.
 - The benchmark covers international news events. Its scores describe performance on those events. Australian bushfire claim verification needs its own evaluation set.
 
-## Verify or export
+## Prepare MediaEval 2016
 
-Use Python 3.10+ with Pillow. Run both validators from the repository root to check labels, image references, PNG dimensions and pixel hashes. The [2016 script](prepare_mediaeval2016.py) also checks for shared post IDs, normalised non-empty text and pixel hashes across the two releases. These checks do not rule out crops or other visual variants.
-
-```powershell
-python ai-modelling/src/data/misinformation/multi-modal/prepare_mediaeval.py
-python ai-modelling/src/data/misinformation/multi-modal/prepare_mediaeval2016.py
-```
-
-Add `--output` to either script to export a verified copy. This command exports the 2016 test set.
-
-```powershell
-python ai-modelling/src/data/misinformation/multi-modal/prepare_mediaeval2016.py --output ./mediaeval2016-export
-```
-
-## Rebuild the 2016 subset
-
-Use the [2016 test directory](https://github.com/MKLab-ITI/image-verification-corpus/tree/5a3d0c6b2fb491dbcaea0e6ddba4dca0997e9ad5/mediaeval2016/testset) from a checkout of `image-verification-corpus`. The script reads `posts_groundtruth.txt` and the extracted `Mediaeval2016_TestSet_Images/` directory if present. Otherwise it reads `Mediaeval2016_TestSet_Images.zip` directly. No external media is downloaded.
+Use Python 3.10+ with Pillow. The packaged data is ready to use. To rebuild it, download the [2016 test directory](https://github.com/MKLab-ITI/image-verification-corpus/tree/5a3d0c6b2fb491dbcaea0e6ddba4dca0997e9ad5/mediaeval2016/testset) and extract the images first. The test directory should contain `posts_groundtruth.txt` and `Mediaeval2016_TestSet_Images/`. Run this from the repository root with a new output folder.
 
 ```powershell
 python ai-modelling/src/data/misinformation/multi-modal/prepare_mediaeval2016.py --testset ./image-verification-corpus/mediaeval2016/testset --output ./mediaeval2016-rebuilt
 ```
 
-Omit `--output` to compare the rebuild with the bundled 2016 files. An existing destination must match byte for byte. The script never overwrites a differing package.
+The [script](prepare_mediaeval2016.py) converts local images to PNG, cleans the text and skips repeated post IDs, invalid labels and posts without a local image. Different posts with the same image or caption keep their own IDs and share a group. It writes `test.jsonl`, `image_sources.jsonl` and `images/`.
+
+The [2015 script](prepare_mediaeval.py) still checks the bundled 2015 data when run without arguments. Add `--output ./mediaeval2015-export` to copy it.
 
 ## Attribution
 
