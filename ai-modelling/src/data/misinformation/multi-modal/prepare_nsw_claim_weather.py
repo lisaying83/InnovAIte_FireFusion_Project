@@ -1,6 +1,7 @@
 """Build or validate the 2013 NSW CrisisLexT26 and ERA5-Land review dataset."""
 import argparse
 import csv
+import hashlib
 import html
 import json
 import math
@@ -18,6 +19,15 @@ PLACES = {"Lithgow", "Springwood", "Katoomba", "Penrith", "Sydney", "Winmalee"}
 UNITS = {"time": "iso8601", "temperature_2m": "°C", "dew_point_2m": "°C",
          "relative_humidity_2m": "%"}
 TABLES = ("posts", "sites", "weather")
+REVIEWS = ("claim_reviews", "review_sources")
+# Exclude the nine posts identified during scope review on every rebuild.
+# CrisisLex informativeness labels measure a different property.
+OUT_OF_SCOPE_IDS = {
+    "389572273926963200", "390614441005703169", "391173810176548864",  # recruitment
+    "390753238930059264", "390968327037677569", "391445835948380160",  # unrelated asides
+    "394258586559193088", "396421882724888576",  # sport
+    "394470717653143552",  # Opera House anniversary
+}
 
 
 def clean_text(text):
@@ -91,6 +101,8 @@ def prepare(raw):
         if post in seen or post not in timestamps:
             raise ValueError(f"Duplicate or undated CrisisLex post {post}")
         seen.add(post)
+        if post in OUT_OF_SCOPE_IDS:
+            continue
         text = clean_text(row["Tweet Text"])
         created = timestamps[post]
         matches = weather_matches(text, created, sites, index)
@@ -124,8 +136,8 @@ def validate(tables):
     counts = Counter()
     for row in posts:
         post = row["post_id"]
-        if not isinstance(post, str) or not post.isdecimal() or post in seen:
-            raise ValueError(f"Invalid or duplicate post ID {post}")
+        if not isinstance(post, str) or not post.isdecimal() or post in seen or post in OUT_OF_SCOPE_IDS:
+            raise ValueError(f"Invalid, duplicate or excluded post ID {post}")
         seen.add(post)
         if (row["veracity"] is not None or not row["text"] or clean_text(row["text"]) != row["text"]
                 or not all(row[k] for k in ("information_source", "information_type", "informativeness"))):
@@ -137,13 +149,43 @@ def validate(tables):
         if not expected or row["weather_matches"] != expected:
             raise ValueError(f"Place, time or readings disagree on post {post}")
         counts[len(expected)] += 1
-    if counts != {1: 204, 2: 14}:
-        raise ValueError("Expected 204 single-place and 14 two-place posts.")
+    if counts != {1: 195, 2: 14}:
+        raise ValueError("Expected 195 single-place and 14 two-place posts.")
 
 
-def load(folder):
+def validate_reviews(tables):
+    """Keep the external evidence review separate from the unlabelled source posts."""
+    reviews = tables["claim_reviews"]
+    sources = tables["review_sources"]
+    ids = {source["source_id"] for source in sources}
+    if len(ids) != len(sources) or any(not s["url"].startswith("https://") for s in sources):
+        raise ValueError("Invalid review source or duplicate source ID.")
+    if ids != {key for r in reviews for key in r["source_ids"]}:
+        raise ValueError("Missing or unused evidence source.")
+    posts = {p["post_id"]: p for p in tables["posts"]}
+    if len(reviews) != len(posts) or {r["post_id"] for r in reviews} != posts.keys():
+        raise ValueError("Expected exactly one review per NSW post.")
+    allowed = {
+        "supported": "supported", "mixed": "contradicted", "partial": "contradicted",
+        "unverified": None, "no_claim": None,
+    }
+    for review in reviews:
+        post = posts[review["post_id"]]
+        content = "\n".join((post["post_id"], post["created_utc"], post["text"]))
+        if hashlib.sha256(content.encode()).hexdigest() != review["post_sha256"]:
+            raise ValueError(f"Post text or time changed. Revisit review for {post['post_id']}.")
+        status = review["review_status"]
+        verdict = review["claim_verdict"]
+        cited = review["source_ids"]
+        if (status not in allowed or allowed[status] != verdict or not review["rationale"]
+                or (status == "no_claim") != (review["claim"] is None)
+                or (verdict and not (review["claim"] and review["claim_group"] and cited))):
+            raise ValueError(f"Invalid evidence review for {review['post_id']}")
+
+
+def load(folder, names=TABLES + REVIEWS):
     tables = {}
-    for key in TABLES:
+    for key in names:
         with (folder / f"{key}.jsonl").open(encoding="utf-8") as stream:
             tables[key] = [json.loads(line) for line in stream]
     return tables
@@ -154,8 +196,13 @@ def main():
     parser.add_argument("--raw-dir", type=Path, help="Directory containing CrisisLexT26 and ERA5-Land")
     parser.add_argument("--output", type=Path, help="Destination for a rebuild or export")
     args = parser.parse_args()
-    tables = prepare(args.raw_dir) if args.raw_dir else load(BUNDLED)
+    if args.raw_dir:
+        # External judgements cannot be inferred from the raw posts or weather.
+        tables = prepare(args.raw_dir) | load(BUNDLED, REVIEWS)
+    else:
+        tables = load(BUNDLED)
     validate(tables)
+    validate_reviews(tables)
     output = args.output or BUNDLED
     if output.exists():
         if (args.raw_dir or args.output) and load(output) != tables:
@@ -166,7 +213,8 @@ def main():
             with (output / f"{key}.jsonl").open("w", encoding="utf-8", newline="\n") as stream:
                 for row in rows:
                     print(json.dumps(row, ensure_ascii=False, allow_nan=False), file=stream)
-    print("Verified 218 posts, 232 place matches and 2,760 hourly weather records.")
+    print("Verified 209 posts, 223 place matches and 2,760 hourly weather records.")
+    print("Review status counts", dict(Counter(r["review_status"] for r in tables["claim_reviews"])))
 
 
 if __name__ == "__main__":

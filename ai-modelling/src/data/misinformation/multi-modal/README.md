@@ -126,21 +126,23 @@ Omit `--output` when rebuilding to compare against the bundled records. An exist
 
 ## NSW bushfire posts and ERA5-Land weather
 
-Use this collection to find claims for manual review. It pairs **218 CrisisLexT26 posts with 232 place mentions** during the 2013 NSW bushfires. A place mention may refer to another day, a forecast, or an area wider than the model grid. Check the claim's actual time and location before using weather as evidence.
+Use this collection to find claims for manual review. It pairs **209 CrisisLexT26 posts with 223 place mentions** during the 2013 NSW bushfires. A place mention may refer to another day, a forecast, or an area wider than the model grid. Check the claim's actual time and location before using weather as evidence.
 
-Every `veracity` field is `null`. CrisisLex annotators classified source, information type and informativeness. They did not assess factual accuracy. Keep these candidates separate from the MediaEval scores.
+CrisisLex annotators classified source, information type and informativeness. They did not assess factual accuracy. The original `veracity` field stays `null`. A separate [claim review](#nsw-claim-review) records provisional findings against external evidence.
 
 | File | Contents |
 | --- | --- |
 | [posts.jsonl](nsw_claim_weather/posts.jsonl) | One row per string `post_id`, with cleaned text, UTC posting time, three CrisisLex annotations and a list of `weather_matches`. |
 | [sites.jsonl](nsw_claim_weather/sites.jsonl) | Requested coordinates and returned grid centres for Katoomba, Lithgow, Penrith, Springwood, Sydney and Winmalee. |
 | [weather.jsonl](nsw_claim_weather/weather.jsonl) | 552 consecutive UTC hours for each of five grids, from 12 October through 3 November 2013. Values are 2 m temperature and dew point in °C and relative humidity in percent. |
+| [claim_reviews.jsonl](nsw_claim_weather/claim_reviews.jsonl) | One assessment per `post_id`, with the claim checked, verdict, reasoning and source IDs. |
+| [review_sources.jsonl](nsw_claim_weather/review_sources.jsonl) | Publisher, reference description and URL for each `source_id`. Some entries point to different sections of one publication. |
 
 ### How the matches work
 
 1. Join the 1,199 labelled posts to their timestamps by ID. Decode HTML entities, remove links and leading retweet headers, mask handles and email addresses, and collapse whitespace.
-2. Match each place once per post as a whole word, ignoring case. For example, `#Sydney` matches and `#SydneyFires` does not. Keep the original informativeness labels, including 12 posts marked `Not related`.
-3. Use the UTC hour containing the post and the grid for the named place. Fourteen posts mention two places. Springwood and Winmalee share a grid, so two mentions can point to the same estimate. The 232 matches use 151 distinct grid-hour combinations.
+2. Match each place once per post as a whole word, ignoring case. For example, `#Sydney` matches and `#SydneyFires` does not. The scope review excluded nine of the 218 original matches, including job adverts and sports posts. The preparation script keeps those IDs out of rebuilds. The remaining posts retain their original informativeness labels, including seven marked `Not related`.
+3. Use the UTC hour containing the post and the grid for the named place. Fourteen posts mention two places. Springwood and Winmalee share a grid, so two mentions can point to the same estimate. The 223 matches use 143 distinct grid-hour combinations.
 
 For example, this selects 37 informative caution and advice posts for review. Read the text before deciding whether a warning makes a weather claim. A fire ban announced today for tomorrow needs evidence for tomorrow.
 
@@ -161,9 +163,34 @@ for match in candidates[0]["weather_matches"]:
     print(match["place"], match["hour_utc"], match["temperature_2m_c"])
 ```
 
+### NSW claim review
+
+The review covers the text of 209 posts as of 17 December 2026. Original images, deleted links and individual experiences could not be authenticated. The review uses Sydney local dates (AEDT, UTC+11) and distinguishes information available at posting time from later updates. For example, an initial damage assessment can be accurate as reported even if the final total changes.
+
+| Review status | Posts | How to read the result |
+| --- | ---: | --- |
+| `supported` | 45 | The evidence supports the stated claim. These posts cover 30 groups of related claims. |
+| `mixed` | 3 | The post combines a disputed assertion with supported information. |
+| `partial` | 1 | One interpretation conflicts with the official record. Other assertions remain unresolved. |
+| `unverified` | 111 | The sources are insufficient for the specific time, place, attribution, image or full statement. |
+| `no_claim` | 49 | No clear assertion to check, for example a question or expression of sympathy. |
+
+**Claim detection.** Keep all 209 posts to check whether a model recognises a claim. The 49 `no_claim` posts are negative examples for this task. The other 160 contain a claim for review.
+
+**Claim verification.** Filter on `claim_verdict is not None` in Python. This excludes the 49 `no_claim` and 111 `unverified` posts. The 49 remaining verdicts apply only to the proposition in `claim`. There are 45 supported claims and four contradicted portions of posts. All verdicts need independent human review before use as evaluation labels.
+
+The four disagreements warrant particular attention.
+
+- **Humidity** — The [Bureau of Meteorology briefing](https://www.bom.gov.au/water/newEvents/presentations/presentations/national_climate_water_briefing_oct2013.pdf#page=14) describes exceptionally dry conditions on 17 October. The heat and wind claims are consistent with the reports.
+- **Temperature record** — The [official Sydney record](https://www.bom.gov.au/climate/current/annual/nsw/archive/2013.sydney.shtml) conflicts with the claim that 48 °C in 1908 was the city record. An unofficial George Street reading remains unresolved.
+- **Fire size** — Interpreting “largest” as area burned, the [NSW figures](https://www.rfs.nsw.gov.au/__data/assets/pdf_file/0008/28286/NSW-RFS-Annual-Report-2013-14-Introduction.pdf#page=5) fall below [Victoria's 2006–07 Great Divide fires](https://www.ffm.vic.gov.au/history-and-incidents/past-bushfires). The post does not define its metric.
+- **Fire width** — An [RFS expert's explanation, reproduced in a 2013 newsletter](https://files.scriptum.cz/scriptum/vestnik-sokol-sydney/vestnik-sokol-sydney_2013_06_txt.pdf#page=27), identifies 300 km as the perimeter. The [state of emergency](https://naturalhazards.com.au/crc-collection/downloads/nsw_rfs_october_2013_fires_report_part_1_final_version.pdf#page=51) was real.
+
+**Evaluation limits.** No post was established as wholly false. Do not convert mixed or unverified rows into false examples. These records cannot support a reliable binary post-level misinformation score. For exploratory claim analysis, count repeats within each `claim_group` together and keep related examples in one split. Reserve review text, verdicts, groups and references for auditing. Keep these findings separate from MediaEval scores.
+
 ### Verify or rebuild the NSW dataset
 
-The [preparation script](prepare_nsw_claim_weather.py) uses only the Python 3.10+ standard library. Run the first command from the repository root to validate all three bundled tables offline. The second rebuilds them from the raw inputs.
+The [preparation script](prepare_nsw_claim_weather.py) uses only the Python 3.10+ standard library. The first command checks the five tables offline, including review coverage, source references and fingerprints of the reviewed post IDs, dates and texts. The second rebuilds posts, sites and weather from raw inputs and carries over the two curated review tables. Both commands check consistency only. They do not fetch articles or independently verify the judgements.
 
 ```powershell
 python ai-modelling/src/data/misinformation/multi-modal/prepare_nsw_claim_weather.py
