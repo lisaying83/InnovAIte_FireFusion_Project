@@ -46,3 +46,31 @@ Extract the [MediaEval 2016 test images](https://github.com/MKLab-ITI/image-veri
 ```powershell
 python prepare_mediaeval2016.py --testset ./testset --output ./mediaeval2016-rebuilt
 ```
+
+## AFP Black Summer case studies
+
+**Can the model spot a photo used out of context?** Use these nine Australian fact checks to review how a model explains its decisions. Compare its answer to the claim alone with its answer after adding relevant photos. Keep this manual review separate from MediaEval scores.
+
+| File | How to use it in the analysis |
+| --- | --- |
+| [cases.jsonl](afp_black_summer/cases.jsonl) | Start with `claim_summary`. After prediction, compare the answer with AFP's `publisher_verdict` and `evidence_summary`. |
+| [evidence.jsonl](afp_black_summer/evidence.jsonl) | Match by `case_id` and check each item's `role`. Six cases have images. Withhold comparison screenshots that reveal the answer. |
+| [regrowth_photos.jsonl](afp_black_summer/regrowth_photos.jsonl) | Compare each photo's `evidence_year` with the claimed fire season. Two photos have local copies. |
+| [weather.jsonl](afp_black_summer/weather.jsonl) | For the firefighters' video, check `era5` rainfall for the date in `filmed_on` using `time_local`. Weather alone cannot establish when a video was filmed. |
+
+For example, one claim attributes all six regrowth photos to Black Summer. Show the two available photos and check whether the model asks for dates before accepting the claim. The Waroona palm photo appeared in 2016.
+
+**Preparation**
+
+The script combines the cases, copies images and pairs hourly weather estimates. It needs two local folders.
+
+- `--raw-dir` contains `multimodal-downloads.json` and `AFP Black Summer/` with `source_references.json` and `cases/`.
+- `--review-dir` contains `candidates.jsonl` and `images/`.
+
+```powershell
+python prepare_afp_black_summer.py --raw-dir ./raw-data --review-dir ./afp-review --output ./afp-rebuilt
+```
+
+### AFP evidence images and sources
+
+See the case records for AFP Fact Check links and the evidence file for image sources and wildlife photo credits. Regrowth photos are by Emma Siossian (ABC) and Tim Kramer. AFP Australia comparisons include 7NEWS, Kelly Barnes (AAP) and Leongatha Fire Brigade. Weather sources include the [Bureau of Meteorology](https://www.bom.gov.au/climate/mwr/aus/mwr-aus-201911.pdf) and [Open-Meteo](https://open-meteo.com/en/docs/historical-weather-api).
