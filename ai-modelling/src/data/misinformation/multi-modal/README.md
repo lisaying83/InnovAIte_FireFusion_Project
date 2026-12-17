@@ -6,28 +6,23 @@ To rebuild a dataset, run its command from this folder with Python 3.10+. Replac
 
 ## MediaEval 2015
 
-[MediaEval 2015](https://www.multimediaeval.org/mediaeval2015/verifyingmultimediause/) has 13,670 posts split into [training](mediaeval/train.jsonl), [validation](mediaeval/validation.jsonl) and [test](mediaeval/test.jsonl) sets. Each post pairs `text` with `image_paths`. The `label` describes how the post uses its images (`0` real, `1` fake). Cite [Boididou et al. (2018)](https://doi.org/10.1007/s13735-017-0143-x).
+**Does combining text and images improve misinformation detection?** A genuine photo can mislead when its caption links it to the wrong event. [MediaEval 2015](https://www.multimediaeval.org/mediaeval2015/verifyingmultimediause/) provides 13,670 labelled posts to measure how often a model detects misleading image use. Cite [Boididou et al. (2018)](https://doi.org/10.1007/s13735-017-0143-x).
 
-**Does combining text and images improve misinformation detection?**
-
-A genuine photo can be misleading if the caption describes a different event. Compare three models on the same posts to see whether combining the two helps.
-
-| Model | Inputs |
+| File | How to use it in the analysis |
 | --- | --- |
-| Text only | The post's `text` |
-| Image only | The images listed in `image_paths` |
-| Multimodal | The text and images from the same post |
+| [train.jsonl](mediaeval/train.jsonl) | Train three models on the same 10,185 posts using `text` alone, the images in `image_paths` alone, and both together. Use `label` (0 real, 1 fake) to classify how the post uses its images. |
+| [validation.jsonl](mediaeval/validation.jsonl) | Use these 1,553 posts to choose each model's settings and decision threshold. |
+| [test.jsonl](mediaeval/test.jsonl) | Score each of the 1,932 posts once, even if it has several images. Match predictions by `post_id` to see which errors the combined model fixes or introduces. |
+| [image_sources.jsonl](mediaeval/image_sources.jsonl) | Match each path in `image_paths` to `image_path` to trace a misclassified post's images back to their original files. |
 
-1. Keep the supplied splits. Train each model on the training set and choose its decision threshold on the validation set.
-2. Predict once per test post, even when it has several images. Use `label` as the target. Keep labels, IDs and filenames out of the model inputs.
-3. Report precision, recall and F1 for the fake class. Compare the multimodal F1 with the higher of the text-only and image-only F1 scores. Review cases where adding images corrected a prediction or introduced an error.
+Use the supplied splits so related posts stay together. Exclude labels, IDs and filenames from model inputs. Report precision, recall and F1 for the fake class. Check whether the combined model beats both alternatives on F1.
 
 **Preparation**
 
 The script cleans posts, skips duplicate IDs and saves images as PNGs. Set `--project-root` to the workspace with the original images and these two local review files under `data/processed/sprint1_review/multimodal-claim-image/`.
 
-- `mediaeval_verified_pairs.jsonl`
-- `mediaeval_comparison_splits.jsonl`
+- `mediaeval_verified_pairs.jsonl` supplies post text, labels and original image paths.
+- `mediaeval_comparison_splits.jsonl` assigns each `post_id` to a split and a `group_id`.
 
 ```powershell
 python prepare_mediaeval.py --project-root ./FireFusion --output ./mediaeval2015-rebuilt
@@ -35,11 +30,14 @@ python prepare_mediaeval.py --project-root ./FireFusion --output ./mediaeval2015
 
 ## MediaEval 2016
 
-**Does the model work on new posts and images?**
+**Does the model work on new posts and images?** This external test shows whether combining text and images still helps detect misleading posts on a new dataset. Skip the 2016 development set because it repeats 2015 posts.
 
-Run all three models on the [1,117 posts with still images](mediaeval2016/test.jsonl) using the thresholds chosen on the 2015 validation set. Keep the models unchanged. Skip the 2016 development set because it repeats 2015 posts.
+| File | How to use it in the analysis |
+| --- | --- |
+| [test.jsonl](mediaeval2016/test.jsonl) | Run the three 2015 models on 1,117 still-image posts without retraining or changing thresholds. Report the same metrics separately for each year. |
+| [image_sources.jsonl](mediaeval2016/image_sources.jsonl) | Match each image by `image_path` to inspect its source and dimensions when investigating errors. |
 
-Report the same metrics for each year separately. Check whether the combined model beats both single-input models on the 2016 posts.
+The posts form 102 groups linked by shared images or captions. Use `group_id` to see whether a few repeated images account for many errors.
 
 **Preparation**
 
