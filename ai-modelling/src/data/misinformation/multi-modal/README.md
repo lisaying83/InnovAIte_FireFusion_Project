@@ -74,3 +74,30 @@ python prepare_afp_black_summer.py --raw-dir ./raw-data --review-dir ./afp-revie
 ### AFP evidence images and sources
 
 See the case records for AFP Fact Check links and the evidence file for image sources and wildlife photo credits. Regrowth photos are by Emma Siossian (ABC) and Tim Kramer. AFP Australia comparisons include 7NEWS, Kelly Barnes (AAP) and Leongatha Fire Brigade. Weather sources include the [Bureau of Meteorology](https://www.bom.gov.au/climate/mwr/aus/mwr-aus-201911.pdf) and [Open-Meteo](https://open-meteo.com/en/docs/historical-weather-api).
+
+## NSW bushfire posts and ERA5-Land weather
+
+**Does weather data help assess a claim?** Compare answers to [CrisisLexT26](https://crisislex.org/data-collections.html) posts with and without [ERA5-Land estimates from Open-Meteo](https://open-meteo.com/en/docs/historical-weather-api). Look for cases where local conditions help the model flag a claim for review.
+
+| File | How to use it in the analysis |
+| --- | --- |
+| [posts.jsonl](nsw_claim_weather/posts.jsonl) | Start with the 209 posts. For weather claims, compare predictions using `text` alone and then with `weather_matches`. |
+| [sites.jsonl](nsw_claim_weather/sites.jsonl) | Look up the named `place` to check which weather grid represents it. Springwood and Winmalee share a grid. |
+| [weather.jsonl](nsw_claim_weather/weather.jsonl) | Look up temperature, dew point and humidity by `grid_lat`, `grid_lon` and `hour_utc`. Check whether the claim refers to the posting hour or a different time. |
+| [claim_reviews.jsonl](nsw_claim_weather/claim_reviews.jsonl) | After prediction, match by `post_id`. Use `review_status` to identify the 49 `no_claim` examples for claim detection. For verification, select the 49 claims where `claim_verdict` is present. |
+| [review_sources.jsonl](nsw_claim_weather/review_sources.jsonl) | Match each entry in a review's `source_ids` to `source_id` and check the cited evidence before accepting the verdict. |
+
+For example, post `390729767609040897` mentions high humidity in Sydney. The grid estimate for the posting hour is 29%. Check whether the model flags the discrepancy without declaring the whole post false.
+
+CrisisLex provides no true/false labels for whole posts. The reviews are provisional and apply to specific claims. Leave the 111 unverified claims unresolved and report this analysis separately from MediaEval scores.
+
+**Preparation**
+
+The script copies existing reviews for unchanged posts. Set `--raw-dir` to the folder containing both sources.
+
+- `CrisisLexT26/2013_Australia_bushfire/` with the labelled post and timestamp CSV files
+- `ERA5-Land/` with `request.json` and `nsw_2013_hourly.json`
+
+```powershell
+python prepare_nsw_claim_weather.py --raw-dir ./raw-data --output ./nsw-rebuilt
+```
