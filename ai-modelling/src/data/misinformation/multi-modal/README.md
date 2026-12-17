@@ -218,21 +218,20 @@ The four disagreements warrant particular attention.
 
 **Evaluation limits.** No post was established as wholly false. Do not convert mixed or unverified rows into false examples. These records cannot support a reliable binary post-level misinformation score. For exploratory claim analysis, count repeats within each `claim_group` together and keep related examples in one split. Reserve review text, verdicts, groups and references for auditing. Keep these findings separate from MediaEval scores.
 
-### Verify or rebuild the NSW dataset
+### Prepare the NSW dataset
 
-The [preparation script](prepare_nsw_claim_weather.py) uses only the Python 3.10+ standard library. The first command checks the five tables offline, including review coverage, source references and fingerprints of the reviewed post IDs, dates and texts. The second rebuilds posts, sites and weather from raw inputs and carries over the two curated review tables. Both commands check consistency only. They do not fetch articles or independently verify the judgements.
+Run the [script](prepare_nsw_claim_weather.py) from the repository root with Python 3.10+ and a new output folder. It uses only the standard library.
 
 ```powershell
-python ai-modelling/src/data/misinformation/multi-modal/prepare_nsw_claim_weather.py
 python ai-modelling/src/data/misinformation/multi-modal/prepare_nsw_claim_weather.py --raw-dir ./raw-data --output ./nsw-rebuilt
 ```
 
 Replace `./raw-data` with the directory containing both source folders.
 
 - `CrisisLexT26/2013_Australia_bushfire/` contains `2013_Australia_bushfire-tweets_labeled.csv` and `2013_Australia_bushfire-tweetids_entire_period.csv`.
-- `ERA5-Land/` contains `request.json` with the ordered site mappings and `nsw_2013_hourly.json` with the [archived weather query](https://archive-api.open-meteo.com/v1/archive?latitude=-33.48,-33.70,-33.71,-33.75,-33.87,-33.67&longitude=150.15,150.56,150.31,150.69,151.21,150.61&start_date=2013-10-12&end_date=2013-11-03&hourly=temperature_2m,dew_point_2m,relative_humidity_2m&models=era5_land&timezone=GMT&elevation=nan,nan,nan,nan,nan,nan) response.
+- `ERA5-Land/` contains `request.json` with the site mappings and `nsw_2013_hourly.json` with the [archived weather query](https://archive-api.open-meteo.com/v1/archive?latitude=-33.48,-33.70,-33.71,-33.75,-33.87,-33.67&longitude=150.15,150.56,150.31,150.69,151.21,150.61&start_date=2013-10-12&end_date=2013-11-03&hourly=temperature_2m,dew_point_2m,relative_humidity_2m&models=era5_land&timezone=GMT&elevation=nan,nan,nan,nan,nan,nan) response.
 
-Use `--raw-dir` alone to compare a rebuild with the bundled records or `--output` alone to export a copy. The script refuses to overwrite different records.
+The script skips duplicate post IDs and posts without a usable timestamp or weather match. It writes the cleaned posts, sites and hourly readings, then copies the source list and the existing reviews whose post ID, timestamp and cleaned text still match. A new or edited post needs a separate review.
 
 **Sources**
 
